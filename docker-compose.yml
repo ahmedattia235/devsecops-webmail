@@ -1,0 +1,15 @@
+services:
+  greenmail:
+    image: greenmail/standalone:latest
+    environment:
+      JAVA_OPTS: >-
+        -Dgreenmail.setup.test.all
+        -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.users=alice:alice123@example.com,bob:bob123@example.com
+
+  webmail:
+    build: .
+    depends_on:
+      - greenmail
+    ports:
+      - "8080:80"
