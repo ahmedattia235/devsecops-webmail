@@ -2,8 +2,79 @@ name: ci
 on:
   push:
   pull_request:
+
+env:
+  BLOCK: "0"   # 0 = report only (baseline), 1 = block on findings
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
+  secrets:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gitleaks scan
+        run: |
+          mkdir -p reports
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" zricethezav/gitleaks:latest \
+            detect --source /repo --no-git --verbose \
+            --report-format json --report-path /repo/reports/gitleaks.json \
+            --exit-code "$BLOCK"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitleaks-report
+          path: reports/
+          if-no-files-found: ignore
+
+  sast:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep scan
+        run: |
+          mkdir -p reports
+          ERR=""; [ "$BLOCK" = "1" ] && ERR="--error"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src \
+            semgrep/semgrep semgrep scan \
+            --config p/php --config p/owasp-top-ten --severity ERROR \
+            --exclude vendor --exclude tests --metrics off \
+            --json-output=reports/semgrep.json $ERR /src
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep-report
+          path: reports/
+          if-no-files-found: ignore
+
+  sca:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy dependency scan (files)
+        run: |
+          mkdir -p reports
+          docker run --rm -v trivy-cache:/root/.cache/trivy -v "$PWD:/src:ro" \
+            aquasec/trivy:latest fs --scanners vuln --severity HIGH,CRITICAL \
+            --exit-code "$BLOCK" /src | tee reports/trivy-fs.txt
+      - name: Build image
+        run: docker build -t webmail:ci .
+      - name: Trivy image scan
+        run: |
+          docker run --rm -v trivy-cache:/root/.cache/trivy -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image --scanners vuln --severity CRITICAL --ignore-unfixed \
+            --exit-code "$BLOCK" webmail:ci | tee reports/trivy-image.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-report
+          path: reports/
+          if-no-files-found: ignore
+
   deploy:
+    needs: [secrets, sast, sca]
     if: github.ref == 'refs/heads/main'
     runs-on: self-hosted
     steps:
