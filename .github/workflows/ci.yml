@@ -24,6 +24,7 @@ jobs:
             --exit-code "$BLOCK"
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: gitleaks-report
           path: reports/
@@ -44,6 +45,7 @@ jobs:
             --json-output=reports/semgrep.json $ERR /src
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: semgrep-report
           path: reports/
@@ -68,6 +70,7 @@ jobs:
             --exit-code "$BLOCK" webmail:ci | tee reports/trivy-image.txt
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: trivy-report
           path: reports/
