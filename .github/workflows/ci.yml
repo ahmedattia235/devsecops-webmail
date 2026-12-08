@@ -83,3 +83,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up -d --build
+  
+    dast:
+    needs: [deploy]
+    if: github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for the Webmail
+        run: |
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://127.0.0.1:8080/ && echo "App is up" && exit 0
+            sleep 2
+          done
+          echo "App did not start in time"; exit 1
+
+      - name: ZAP baseline scan
+        run: |
+          mkdir -p reports
+          chmod 777 reports
+          docker run --rm --network host -v "$PWD/reports:/zap/wrk:rw" \
+            zaproxy/zap-stable zap-baseline.py \
+            -t http://127.0.0.1:8080 -m 2 -I \
+            -r zap.html -J zap.json
+
+      - name: Apply DAST policy
+        run: |
+          HIGH=$(python3 -c "import json;d=json.load(open('reports/zap.json'));print(sum(1 for s in d.get('site',[]) for a in s.get('alerts',[]) if a.get('riskcode')=='3'))")
+          echo "High-risk ZAP alerts: $HIGH"
+          if [ "$BLOCK" = "1" ] && [ "$HIGH" -gt 0 ]; then exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: zap-report
+          path: reports/
+          if-no-files-found: ignore
