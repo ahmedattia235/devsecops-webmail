@@ -122,6 +122,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose build --pull && docker compose up -d
+      - name: Deploy monitoring stack
+        run: docker compose -f monitoring/docker-compose.yml up -d
 
   dast:
     needs: [deploy]
