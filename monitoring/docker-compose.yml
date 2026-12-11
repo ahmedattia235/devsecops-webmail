@@ -1,4 +1,11 @@
 services:
+
+  pushgateway:
+    image: prom/pushgateway:latest
+    ports:
+      - "9091:9091"
+    restart: unless-stopped
+    
   loki:
     image: grafana/loki:latest
     command: -config.file=/etc/loki/local-config.yaml

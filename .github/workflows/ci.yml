@@ -30,6 +30,11 @@ jobs:
       - name: Policy - secrets
         run: |
           N=$(jq 'length' reports/gitleaks.json 2>/dev/null || echo 0)
+          curl -s -m 5 --data-binary @- http://127.0.0.1:9091/metrics/job/ci_secrets <<EOF || true
+	  ci_findings{tool="secrets"} $N
+	  ci_threshold{tool="secrets"} $MAX_SECRETS
+	  ci_policy_pass{tool="secrets"} $([ "$N" -gt "$MAX_SECRETS" ] && echo 0 || echo 1)
+	  EOF
           echo "Secrets found: $N (allowed: $MAX_SECRETS)"
           if [ "$N" -gt "$MAX_SECRETS" ]; then
             echo "POLICY: FAIL"
@@ -63,6 +68,11 @@ jobs:
       - name: Policy - SAST
         run: |
           N=$(jq '.results | length' reports/semgrep.json 2>/dev/null || echo 0)
+          curl -s -m 5 --data-binary @- http://127.0.0.1:9091/metrics/job/ci_sast <<EOF || true
+	  ci_findings{tool="semgrep"} $N
+	  ci_threshold{tool="semgrep"} $MAX_SEMGREP
+	  ci_policy_pass{tool="semgrep"} $([ "$N" -gt "$MAX_SEMGREP" ] && echo 0 || echo 1)
+	  EOF
           echo "Semgrep findings: $N (allowed: $MAX_SEMGREP)"
           if [ "$N" -gt "$MAX_SEMGREP" ]; then
             echo "POLICY: FAIL"
@@ -98,7 +108,23 @@ jobs:
       - name: Policy - SCA
         run: |
           F=$(jq '[.Results[]?.Vulnerabilities[]?] | length' reports/trivy-fs.json 2>/dev/null || echo 0)
+          curl -s -m 5 --data-binary @- http://127.0.0.1:9091/metrics/job/ci_sca <<EOF || true
+	  ci_findings{tool="trivy_files"} $F
+	  ci_findings{tool="trivy_image"} $I
+	  ci_threshold{tool="trivy_files"} $MAX_TRIVY_FILES
+	  ci_threshold{tool="trivy_image"} $MAX_TRIVY_IMAGE
+	  ci_policy_pass{tool="trivy_files"} $([ "$F" -gt "$MAX_TRIVY_FILES" ] && echo 0 || echo 1)
+	  ci_policy_pass{tool="trivy_image"} $([ "$I" -gt "$MAX_TRIVY_IMAGE" ] && echo 0 || echo 1)
+	  EOF
           I=$(jq '[.Results[]?.Vulnerabilities[]?] | length' reports/trivy-image.json 2>/dev/null || echo 0)
+          curl -s -m 5 --data-binary @- http://127.0.0.1:9091/metrics/job/ci_sca <<EOF || true
+          ci_findings{tool="trivy_files"} $F
+          ci_findings{tool="trivy_image"} $I
+          ci_threshold{tool="trivy_files"} $MAX_TRIVY_FILES
+          ci_threshold{tool="trivy_image"} $MAX_TRIVY_IMAGE
+          ci_policy_pass{tool="trivy_files"} $([ "$F" -gt "$MAX_TRIVY_FILES" ] && echo 0 || echo 1)
+          ci_policy_pass{tool="trivy_image"} $([ "$I" -gt "$MAX_TRIVY_IMAGE" ] && echo 0 || echo 1)
+          EOF
           echo "Trivy files HIGH/CRITICAL: $F (allowed: $MAX_TRIVY_FILES)"
           echo "Trivy image CRITICAL: $I (allowed: $MAX_TRIVY_IMAGE)"
           if [ "$F" -gt "$MAX_TRIVY_FILES" ] || [ "$I" -gt "$MAX_TRIVY_IMAGE" ]; then
@@ -149,6 +175,11 @@ jobs:
       - name: Policy - DAST
         run: |
           H=$(python3 -c "import json;d=json.load(open('reports/zap.json'));print(sum(1 for s in d.get('site',[]) for a in s.get('alerts',[]) if a.get('riskcode')=='3'))")
+          curl -s -m 5 --data-binary @- http://127.0.0.1:9091/metrics/job/ci_dast <<EOF || true
+          ci_findings{tool="zap_high"} $H
+          ci_threshold{tool="zap_high"} $MAX_ZAP_HIGH
+          ci_policy_pass{tool="zap_high"} $([ "$H" -gt "$MAX_ZAP_HIGH" ] && echo 0 || echo 1)
+          EOF
           echo "ZAP High alerts: $H (allowed: $MAX_ZAP_HIGH)"
           if [ "$H" -gt "$MAX_ZAP_HIGH" ]; then
             echo "POLICY: FAIL"
