@@ -4,7 +4,12 @@ on:
   pull_request:
 
 env:
-  BLOCK: "0"   # 0 = report only (baseline), 1 = block on findings
+  BLOCK: "0"            # 0 = report only, 1 = enforce the policy
+  MAX_SECRETS: "0"      # allowed leaked secrets
+  MAX_SEMGREP: "0"      # allowed SAST findings
+  MAX_TRIVY_FILES: "0"  # allowed HIGH/CRITICAL dependency CVEs
+  MAX_TRIVY_IMAGE: "0"  # allowed CRITICAL image CVEs
+  MAX_ZAP_HIGH: "0"     # allowed High-risk DAST alerts
 
 defaults:
   run:
@@ -19,9 +24,19 @@ jobs:
         run: |
           mkdir -p reports
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" zricethezav/gitleaks:latest \
-            detect --source /repo --no-git --verbose \
+            detect --source /repo --no-git \
             --report-format json --report-path /repo/reports/gitleaks.json \
-            --exit-code "$BLOCK"
+            --exit-code 0
+      - name: Policy - secrets
+        run: |
+          N=$(jq 'length' reports/gitleaks.json 2>/dev/null || echo 0)
+          echo "Secrets found: $N (allowed: $MAX_SECRETS)"
+          if [ "$N" -gt "$MAX_SECRETS" ]; then
+            echo "POLICY: FAIL"
+            if [ "$BLOCK" = "1" ]; then exit 1; fi
+          else
+            echo "POLICY: PASS"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
@@ -37,12 +52,21 @@ jobs:
       - name: Semgrep scan
         run: |
           mkdir -p reports
-          ERR=""; [ "$BLOCK" = "1" ] && ERR="--error"
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src \
             semgrep/semgrep semgrep scan \
             --config p/php --config p/owasp-top-ten --severity ERROR \
             --exclude vendor --exclude tests --metrics off \
-            --json-output=reports/semgrep.json $ERR /src
+            --json-output=reports/semgrep.json /src
+      - name: Policy - SAST
+        run: |
+          N=$(jq '.results | length' reports/semgrep.json 2>/dev/null || echo 0)
+          echo "Semgrep findings: $N (allowed: $MAX_SEMGREP)"
+          if [ "$N" -gt "$MAX_SEMGREP" ]; then
+            echo "POLICY: FAIL"
+            if [ "$BLOCK" = "1" ]; then exit 1; fi
+          else
+            echo "POLICY: PASS"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
@@ -58,16 +82,28 @@ jobs:
       - name: Trivy dependency scan (files)
         run: |
           mkdir -p reports
-          docker run --rm -v trivy-cache:/root/.cache/trivy -v "$PWD:/src:ro" \
-            aquasec/trivy:latest fs --scanners vuln --severity HIGH,CRITICAL \
-            --exit-code "$BLOCK" /src | tee reports/trivy-fs.txt
+          docker run --rm -q -v trivy-cache:/root/.cache/trivy -v "$PWD:/src:ro" \
+            aquasec/trivy:latest fs -q --scanners vuln --severity HIGH,CRITICAL \
+            --format json /src > reports/trivy-fs.json
       - name: Build image
         run: docker build -t webmail:ci .
       - name: Trivy image scan
         run: |
-          docker run --rm -v trivy-cache:/root/.cache/trivy -v /var/run/docker.sock:/var/run/docker.sock \
-            aquasec/trivy:latest image --scanners vuln --severity CRITICAL --ignore-unfixed \
-            --exit-code "$BLOCK" webmail:ci | tee reports/trivy-image.txt
+          docker run --rm -q -v trivy-cache:/root/.cache/trivy -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image -q --scanners vuln --severity CRITICAL --ignore-unfixed \
+            --format json webmail:ci > reports/trivy-image.json
+      - name: Policy - SCA
+        run: |
+          F=$(jq '[.Results[]?.Vulnerabilities[]?] | length' reports/trivy-fs.json 2>/dev/null || echo 0)
+          I=$(jq '[.Results[]?.Vulnerabilities[]?] | length' reports/trivy-image.json 2>/dev/null || echo 0)
+          echo "Trivy files HIGH/CRITICAL: $F (allowed: $MAX_TRIVY_FILES)"
+          echo "Trivy image CRITICAL: $I (allowed: $MAX_TRIVY_IMAGE)"
+          if [ "$F" -gt "$MAX_TRIVY_FILES" ] || [ "$I" -gt "$MAX_TRIVY_IMAGE" ]; then
+            echo "POLICY: FAIL"
+            if [ "$BLOCK" = "1" ]; then exit 1; fi
+          else
+            echo "POLICY: PASS"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
@@ -83,14 +119,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up -d --build
- 
+
   dast:
     needs: [deploy]
     if: github.ref == 'refs/heads/main'
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
-
       - name: Wait for the Webmail
         run: |
           for i in $(seq 1 30); do
@@ -98,7 +133,6 @@ jobs:
             sleep 2
           done
           echo "App did not start in time"; exit 1
-
       - name: ZAP baseline scan
         run: |
           mkdir -p reports
@@ -107,13 +141,16 @@ jobs:
             zaproxy/zap-stable zap-baseline.py \
             -t http://127.0.0.1:8080 -m 2 -I \
             -r zap.html -J zap.json
-
-      - name: Apply DAST policy
+      - name: Policy - DAST
         run: |
-          HIGH=$(python3 -c "import json;d=json.load(open('reports/zap.json'));print(sum(1 for s in d.get('site',[]) for a in s.get('alerts',[]) if a.get('riskcode')=='3'))")
-          echo "High-risk ZAP alerts: $HIGH"
-          if [ "$BLOCK" = "1" ] && [ "$HIGH" -gt 0 ]; then exit 1; fi
-
+          H=$(python3 -c "import json;d=json.load(open('reports/zap.json'));print(sum(1 for s in d.get('site',[]) for a in s.get('alerts',[]) if a.get('riskcode')=='3'))")
+          echo "ZAP High alerts: $H (allowed: $MAX_ZAP_HIGH)"
+          if [ "$H" -gt "$MAX_ZAP_HIGH" ]; then
+            echo "POLICY: FAIL"
+            if [ "$BLOCK" = "1" ]; then exit 1; fi
+          else
+            echo "POLICY: PASS"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
