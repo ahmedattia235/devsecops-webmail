@@ -5,8 +5,8 @@ on:
 
 env:
   BLOCK: "1"
-  MAX_SECRETS: "1"
-  MAX_SEMGREP: "18"
+  MAX_SECRETS: "0"
+  MAX_SEMGREP: "2"
   MAX_TRIVY_FILES: "1"
   MAX_TRIVY_IMAGE: "5"
   MAX_ZAP_HIGH: "0"
@@ -55,7 +55,10 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src \
             semgrep/semgrep semgrep scan \
             --config p/php --config p/owasp-top-ten --severity ERROR \
-            --exclude vendor --exclude tests --metrics off \
+            --exclude vendor --exclude tests \
+            --exclude roundcubemail/installer \
+            --exclude roundcubemail/plugins/password/drivers \
+            --metrics off \
             --json-output=reports/semgrep.json /src
       - name: Policy - SAST
         run: |

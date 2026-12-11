@@ -11,3 +11,4 @@ RUN echo "expose_php=Off" > /usr/local/etc/php/conf.d/hardening.ini \
     && a2enmod headers \
     && printf 'ServerTokens Prod\nServerSignature Off\nHeader always set X-Content-Type-Options "nosniff"\nHeader always set X-Frame-Options "SAMEORIGIN"\nHeader always set Referrer-Policy "same-origin"\nHeader always set Permissions-Policy "geolocation=(), camera=(), microphone=()"\n' > /etc/apache2/conf-available/security-headers.conf \
     && a2enconf security-headers
+RUN rm -rf /var/www/html/installer

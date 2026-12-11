@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Third-party minified library, not a real key"
+paths = ['''roundcubemail/plugins/enigma/openpgp\.min\.js''']
