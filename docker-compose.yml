@@ -11,5 +11,22 @@ services:
     build: .
     depends_on:
       - greenmail
+
+  traefik:
+    image: traefik:v3.1
+    depends_on:
+      - webmail
+    command:
+      - --entrypoints.web.address=:8080
+      - --providers.file.filename=/etc/traefik/dynamic.yml
+      - --tracing.serviceName=webmail-proxy
+      - --tracing.sampleRate=1.0
+      - --tracing.otlp=true
+      - --tracing.otlp.http.endpoint=http://host.docker.internal:4318/v1/traces
+    volumes:
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
     ports:
-      - "8080:80"
+      - "8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

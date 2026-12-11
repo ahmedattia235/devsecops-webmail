@@ -1,0 +1,12 @@
+http:
+  routers:
+    webmail:
+      rule: "PathPrefix(`/`)"
+      entryPoints:
+        - web
+      service: webmail
+  services:
+    webmail:
+      loadBalancer:
+        servers:
+          - url: "http://webmail:80"
