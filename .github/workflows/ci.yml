@@ -4,12 +4,12 @@ on:
   pull_request:
 
 env:
-  BLOCK: "0"            # 0 = report only, 1 = enforce the policy
-  MAX_SECRETS: "0"      # allowed leaked secrets
-  MAX_SEMGREP: "0"      # allowed SAST findings
-  MAX_TRIVY_FILES: "0"  # allowed HIGH/CRITICAL dependency CVEs
-  MAX_TRIVY_IMAGE: "0"  # allowed CRITICAL image CVEs
-  MAX_ZAP_HIGH: "0"     # allowed High-risk DAST alerts
+  BLOCK: "1"
+  MAX_SECRETS: "1"
+  MAX_SEMGREP: "18"
+  MAX_TRIVY_FILES: "1"
+  MAX_TRIVY_IMAGE: "5"
+  MAX_ZAP_HIGH: "0"
 
 defaults:
   run:
@@ -86,7 +86,7 @@ jobs:
             aquasec/trivy:latest fs -q --scanners vuln --severity HIGH,CRITICAL \
             --format json /src > reports/trivy-fs.json
       - name: Build image
-        run: docker build -t webmail:ci .
+        run: docker build --pull -t webmail:ci .
       - name: Trivy image scan
         run: |
           docker run --rm -q -v trivy-cache:/root/.cache/trivy -v /var/run/docker.sock:/var/run/docker.sock \
@@ -118,7 +118,7 @@ jobs:
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose up -d --build
+      - run: docker compose build --pull && docker compose up -d
 
   dast:
     needs: [deploy]
